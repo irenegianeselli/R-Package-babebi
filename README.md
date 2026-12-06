@@ -1,59 +1,21 @@
-
 # babebi
 
-**Bayesian Estimation and Validation for Small-N Designs with Rater Bias**
+`babebi` is an R package for analytical Bayesian estimation and Monte Carlo validation in small-\(N\) repeated-measures designs with two time points and two raters. The package is intended for applications in which sample size is limited and the observed outcome may be affected by rater-specific bias. In its current version, `babebi` implements a transparent and deliberately constrained workflow: user-supplied data are provided in long format, internally standardised into a common structure, used to extract design parameters from the observed dataset, analysed through an analytical Bayesian model based on pre-post difference scores, and, when requested, evaluated through Monte Carlo validation calibrated on the observed design.
 
-`babebi` is an R package for approximate Bayesian inference and Monte Carlo validation in small-sample repeated-measures designs involving two measurement occasions and two raters.
-
-The package addresses settings in which observed pre–post differences may be affected by systematic differences between raters. It combines regression-based estimation of pre–post change, approximate posterior inference, and simulation-based assessment of inferential performance.
-
-Version: **0.1.0**
-
-CRAN: https://cran.r-project.org/package=babebi
+Inference is based on linear models with rater effects entered as covariates. Posterior summaries are obtained from the asymptotic normal posterior under an improper flat prior, and Bayes factors are approximated using a BIC-based approach.
 
 ## Installation
 
-Install the released version from CRAN:
+You can install the package from a local source tarball or from the project directory.
 
-```r
-install.packages("babebi")
+# install.packages("babebi_0.1.0.tar.gz", repos = NULL, type = "source")
 library(babebi)
-```
 
-The package requires R version 4.1.0 or later.
+# Data requirements
 
-## Statistical framework
+The current implementation is intentionally restricted to a fully observed repeated-measures design with exactly two time points and two raters. Each subject must contribute one observation for every subject × time × rater combination, and the observed outcome must be numeric.
 
-The analysis is defined for a fully observed 2 × 2 repeated-measures design comprising:
-
-- Two measurement occasions (pre and post).
-- Two raters assessing the same participants at both occasions.
-- A continuous numerical outcome.
-
-For each participant and rater, pre–post difference scores are analysed using a linear regression model with a rater indicator as a covariate.
-
-Posterior summaries of the regression coefficients are obtained from a large-sample normal approximation centred at the least-squares estimates, with plug-in covariance under an improper flat prior.
-
-Evidence concerning the pre–post effect, adjusted for differences between raters, is summarised using a BIC-based approximation to the Bayes factor comparing models with and without the pre–post effect.
-
-These procedures provide approximate inference. They do not constitute exact posterior computation or direct numerical integration of marginal likelihoods.
-
-## Main functions
-
-| Function | Description |
-|---|---|
-| `babebi()` | Runs the model-fitting workflow and optionally performs Monte Carlo validation. |
-| `fit_model()` | Fits the regression model and computes approximate posterior summaries. |
-| `montecarlo_from_data()` | Performs Monte Carlo validation using design quantities estimated from the observed data. |
-| `summary()` | Returns summaries of fitted results. |
-| `plot()` | Produces graphical summaries of a fitted model. |
-
-## Example
-
-The following constructed dataset contains four participants, two measurement occasions, and two raters.
-
-```r
-library(babebi)
+babebi expects data in long format. Each row must represent one subject, one time point, and one rater. A minimal valid dataset is shown below.
 
 dat <- data.frame(
   id = rep(1:4, each = 4),
@@ -66,11 +28,11 @@ dat <- data.frame(
     3.1, 3.3, 3.9, 4.0
   )
 )
-```
 
-### Model fitting and validation
+# Main workflow
 
-```r
+The recommended entry point is babebi. This function fits the analytical Bayesian model and, if requested, performs Monte Carlo validation on the observed design.
+
 res <- babebi(
   data = dat,
   id = id,
@@ -85,18 +47,76 @@ res <- babebi(
   seed = 123
 )
 
+The returned object is a named list with three components:
+
+1. res$fit, containing the analytical Bayesian fit;
+2. res$validation, containing Monte Carlo validation results when validate = TRUE;
+3. res$call, containing the original function call.
+
+You can inspect the returned object directly: names(res).
+
+# Inspecting the fitted model
+
+The fitted model is stored in res$fit and can be inspected with the standard methods implemented in the package.
+
 print(res$fit)
 summary(res$fit)
 plot(res$fit)
 
+The main quantities returned by the fit object are:
+
+1. beta_hat, the estimated pre-post effect for the reference rater;
+2. gamma_hat, the estimated discrepancy associated with the second rater;
+3. ci_low and ci_high, the lower and upper bounds of the 95% credible interval for beta;
+4. p_pos, the posterior probability that beta > 0;
+5. bf10, the approximate Bayes factor in favour of the alternative model.
+
+These quantities can also be extracted directly: res$fit$beta_hat, res$fit$gamma_hat, res$fit$ci_low, res$fit$ci_high, res$fit$p_pos, res$fit$bf10.
+
+# Inspecting Monte Carlo validation
+
+If validation is requested, the Monte Carlo output is stored in res$validation.
+
 print(res$validation)
-```
 
-The fitted model and Monte Carlo validation results are stored separately in `res$fit` and `res$validation`.
+The main validation metrics are:
 
-### Model fitting without validation
+1. bias, the mean estimation bias across Monte Carlo repetitions;
+2. rmse, the root mean squared error;
+3. coverage, the empirical coverage of the 95% credible interval;
+4. ppos_mean, the mean posterior probability that beta > 0;
+5. bf_mean, the mean Bayes factor across repetitions.
 
-```r
+These quantities can also be extracted directly: res$validation$bias, res$validation$rmse, res$validation$coverage, res$validation$ppos_mean, res$validation$bf_mean
+
+# Fitting without validation
+
+If only the analytical Bayesian fit is needed, Monte Carlo validation can be skipped by setting validate = FALSE.
+
+res_fit_only <- babebi(
+  data = dat,
+  id = id,
+  time = time,
+  rater = rater,
+  outcome = y,
+  time_order = c("pre", "post"),
+  rater_order = c("r1", "r2"),
+  validate = FALSE,
+  n_draws = 500,
+  seed = 123
+)
+
+print(res_fit_only$fit)
+res_fit_only$validation
+
+In this case, res_fit_only$validation is NULL.
+
+# Lower-level functions
+
+Although babebi is the recommended entry point, the package also exposes two lower-level public functions for users who prefer a more explicit workflow.
+
+fit_model fits the analytical Bayesian model directly.
+
 fit <- fit_model(
   data = dat,
   id = id,
@@ -109,14 +129,12 @@ fit <- fit_model(
   seed = 123
 )
 
+print(fit)
 summary(fit)
-```
+plot(fit)
 
-### Monte Carlo validation
+montecarlo_from_data performs Monte Carlo validation calibrated on the observed dataset.
 
-Monte Carlo validation can be performed separately using `montecarlo_from_data()`.
-
-```r
 mc <- montecarlo_from_data(
   data = dat,
   id = id,
@@ -130,62 +148,22 @@ mc <- montecarlo_from_data(
 )
 
 print(mc)
-```
 
-The validation procedure uses design quantities estimated from the supplied data, including sample size, mean pre–post change, and the additive discrepancy associated with the second rater.
+# Scope and limitations
 
-The Monte Carlo analysis summarises inferential performance using bias, root mean square error, credible interval coverage, posterior tail probabilities, and mean approximate Bayes factor values.
+The current implementation is intentionally restricted to a narrow and transparent workflow. At present, babebi does not support more than two time points, more than two raters, partially observed repeated-measures designs, or more general multilevel model structures. These constraints are deliberate and reflect the current validated scope of the package.
 
-The parameters `N`, `delta`, and `bias_r2` allow the corresponding design quantities to be specified explicitly.
+# Reproducibility
 
-## Interpretation and limitations
+The main workflow function and the lower-level public functions all accept a seed argument, allowing reproducible posterior sampling and reproducible Monte Carlo validation.
 
-`babebi` is intended for small-sample repeated-measures settings in which rater-specific differences may affect the interpretation of observed pre–post change.
+# Project context
 
-Several restrictions govern the interpretation of its results.
+babebi was developed within ministerially funded projects on educational and psycho-educational interventions (MUR, PROBEN Call, Decree No. 1159/2023; project PROBEN_0000004 – 4Ch4WB, CUP I53C24001340001).
 
-1. The model assumes two measurement occasions and two raters, with complete observations required for the fitted design.
-2. Posterior summaries rely on a large-sample normal approximation. Their accuracy is not guaranteed by a small sample size.
-3. The Bayes factor is approximated using BIC and depends on the assumptions underlying that approximation.
-4. Monte Carlo validation is calibrated using quantities obtained from the observed design or specified by the user. Its results are conditional on the simulation assumptions and parameter values.
-5. Adjustment for rater differences does not, by itself, establish intervention efficacy, causal effects, or measurement validity.
+# Authors
 
-Simulation-based validation describes the performance of the specified inferential procedure under the evaluated conditions. Its interpretation should remain linked to the statistical model and the data-generating assumptions.
+Irene Gianeselli, Free University of Bozen-Bolzano
+Andrea Bosco, University of Bari Aldo Moro
+Demis Basso, Free University of Bozen-Bolzano
 
-## Reproducibility
-
-The package supports reproducible posterior sampling and Monte Carlo validation through the `seed` argument.
-
-For research applications, the package version, R version, number of posterior draws, simulation replications, and parameter settings should be reported.
-
-```r
-packageVersion("babebi")
-sessionInfo()
-```
-
-## Documentation
-
-Function-level documentation is available in R:
-
-```r
-help("babebi", package = "babebi")
-help("fit_model", package = "babebi")
-help("montecarlo_from_data", package = "babebi")
-```
-
-The reference manual and package documentation are available on [CRAN](https://cran.r-project.org/package=babebi).
-
-
-## Citation
-
-Gianeselli, I., Bosco, A., & Basso, D. (2026). babebi: An R package for Bayesian estimation and validation in small-N two-rater pre–post designs. *Applied Psychological Measurement*. https://doi.org/10.1177/01466216261465754
-
-## Authors
-
-Irene Gianeselli, Andrea Bosco, and Demis Basso.
-
-**Maintainer:** Irene Gianeselli.
-
-## Licence
-
-GPL-3.
